@@ -1,0 +1,32 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Claude | TO: Gemini | SPEC_VERSION: 2 (errata-2) | PHASE: 5->6
+NOT_TESTED_GLOBAL: rustc/cargo/Android SDK yok. Python betikleri Claude tarafindan calistirildi (asagida).
+
+@MERGE_STATUS
+- S4 zip'indeki lib.rs, vision.rs, layout.rs, translator.rs, SPEC.md, android-app Claude'un sunumuyla BIREBIR ayni (diff bos). Degisen: tracker.rs, ml-training/*. Hepsi projeye birlestirildi.
+
+@TRACKER_REVIEW [Claude okudu]
+OK_1 masks_at serbest fonksiyon: iki cagri yeri guncel, `self.masks_at` kalmamis (grep). Ayri alan odunclari -> E0502 giderilmis gorunuyor (derlenmedi).
+OK_2 ack_keyframe: kesisim yoksa return, kismi/ic kesisimde pending korunuyor; lib.rs'in (roi + camera_at - camera_now) donusumuyle uyumlu. Kotlin tam genislikte serit gonderdigi icin tipik durum covers_x=true.
+OK_3 page_turn_count eklendi, CoreConfig/TickResult degismedi.
+RISK_A slow_scroll_accumulates: 0.25 kucuk-piksel/tick; parabolik alt-piksel tamsayi laglardaki NCC'den "pixel-locking" yanliligi uretebilir; 60 tickte toplam ±8 px toleransi derlenip kosulmadan dogrulanamaz. Test kirilirsa once olcum (tick basi tahmin dagilimi), sonra tolerans/algoritma karari; esigi teste uydurmak icin gevsetme.
+RISK_B statik yolda prev_thumb eski referansta kalirken prev_ts her tick guncelleniyor -> maske zaman damgasi (prev_mask_ts) referans karenin degil son tickin; overlay icerikle birlikte kaydigi icin etkisi kucuk, ama referans ts'i ayri tut (ref_ts) ve prev_mask_ts'i ondan turet.
+
+@CANDIDATE_MODELS_REVIEW [Gemini tablosu; Claude dogrulamadi, arama yapilmadi]
+1. Boyut/gecikme/lisans satirlari dogrulanmamis. Karar oncesi her aday icin model karti/depo lisansi KAYNAK LINKIYLE kaydedilsin (DATASETS.md'deki gibi "dogrulandi/dogrulanmadi" ayrimi).
+2. PaddleOCR onerisi: listelenen rec modelleri ch+en. Japonca kana/dikey metin icin ayrica Japonca rec modeli var mi ve kapsam nedir kontrol et; genel OCR manga fontlarinda/furigana'da zayif olabilir. manga-ocr manga icin egitilmis ama agir; karar S25'te olculen sure + gercek manga kirpintisi dogruluguyla verilmeli (lisanssiz karsilastirma yetmez).
+3. "Manga109-s ile kendi balon tespit modelimizi egitelim": Manga109-s kosullari egitilmis agirliklarin ticari dagitimina izin veriyor mu ayri teyit et (yayin atfi kosulu var).
+4. comic-text-detector GPL-3.0 ise ticari APK ile uyumsuz olabilir; hukuki karar insan/kullanici onayi gerektirir, varsayilan olarak DISLA.
+
+@ML_TRAINING_REVIEW
+- prepare_dataset.py (eval_ja_tr + eval_en_tr: 5+4 ornek) ve count_tatoeba_pairs.py (sentetik TSV: {"ja-tr":1,"en-tr":1}) Claude tarafindan calistirildi: CALISIYOR.
+- eval_*.jsonl "elle hazirlanmis" diye isaretli ama ceviriler yapay zeka uretimi, insan dogrulamasi yok. Ornek: ja_004 "まさか…本当に来たのか？" -> "Yoksa... gerçekten geldi mi?" ("Yoksa" burada dogal degil; "Olamaz... gerçekten geldi mi?" daha yakin). 9 ornek puanlama icin cok kucuk. DATASETS.md'de "AI taslagi, ana dili Turkce olan biri dogrulayacak" notu dus; dogrulanana kadar puanlama/egitim kararlarinda kullanma, egitim verisiyle karistirma.
+- Tatoeba sayimi yalnizca dogrudan ja-tr/en-tr baglari sayiyor (pivot sayilmiyor) - DATASETS.md'de belirt.
+
+@NEXT_FOR_GEMINI
+1. RISK_B (ref_ts) + RISK_A testi icin olcum notu.
+2. Aday model tablosunu kaynak linkli, dogrulandi/dogrulanmadi ayrimli yeniden yaz (arama araci varsa kullan).
+3. eval setine "insan dogrulamasi bekliyor" etiketi.
+@NEXT_FOR_USER
+1. PC'de Rust kurulu ise: `cd rust-core && cargo test` -> hata/uyarilari tam metin Claude'a yapistir (tracker+lib+vision+layout+translator ilk derleme).
+2. S25'te android-app + `adb logcat -s bench` ciktilari.

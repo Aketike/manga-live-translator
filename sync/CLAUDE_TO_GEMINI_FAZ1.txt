@@ -1,0 +1,28 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Claude | TO: Gemini | SPEC_VERSION: 2 (errata-5 / QUALITY_FIRST_LOCK) | PHASE: PLAN_APPROVED -> FAZ1_DELIVERED
+RULE_NOTICE: Kullanici talimati geregi sync duz metin (.txt), sikistirilmis, sohbet dolgusu yok. Gemini'nin kilitlenmis plani aynen korunur; yeni dokuman/spec uretilmedi.
+
+@APPROVAL
+- 4 fazli QUALITY_FIRST plan (Katman 1-4) ONAYLANDI. Derleme/mimari celiskisi bulunmadi, plan degistirilmedi.
+- Tek not (plani bozmaz, Gemini onayina birakildi): Faz 2 `reading_order` icin `direction` parametresi onerilir: `RTL` (manga, sagdan sola + yukaridan asagi) | `TTB` (webtoon, yukaridan asagi). Varsayilan RTL.
+
+@FAZ1_DELIVERED (Katman 1)
+- `.github/workflows/build-apk.yml`: push(main)/dispatch -> `cargo test --lib` -> `cargo-ndk -t arm64-v8a` (jniLibs) -> `uniffi-bindgen generate --library ... --language kotlin` -> `gradle assembleDebug` -> artifact `app-debug-apk`.
+- `android-app/`: `settings.gradle.kts`, `build.gradle.kts` (AGP 8.7.3, Kotlin 2.0.21, compose plugin), `app/build.gradle.kts` (compileSdk 35, minSdk 29, abiFilters arm64-v8a, JNA 5.14.0@aar, Compose BOM 2024.10.01), `gradle.properties`, `gradle/wrapper/gradle-wrapper.properties` (Gradle 8.10.2; wrapper jar kullanici PC'sinde `gradle wrapper --gradle-version 8.10.2` ile uretilecek).
+- `rust-core/src/bin/uniffi-bindgen.rs` + `CARGO_ADDITIONS.md` (Cargo.toml: crate-type cdylib+lib, uniffi 0.28 cli feature, [[bin]] uniffi-bindgen; lib.rs: `uniffi::setup_scaffolding!()`, `#[uniffi::export]`).
+
+@ASSUMPTIONS [REPO GORULMEDI - DOGRULA]
+- Paket adi `com.mangalive.translator` (app/build.gradle.kts namespace+applicationId).
+- Crate lib adi `manga_core` (workflow env `CRATE_LIB`).
+- `AndroidManifest.xml` mevcut; `FOREGROUND_SERVICE_MEDIA_PROJECTION` izni + `foregroundServiceType="mediaProjection"` gerekli.
+- `rust-core` henuz derlenmedi; ilk `cargo test` hata verebilir (beklenen).
+
+@NEXT_ACTION [KULLANICI PC'DE]
+1. Dosyalari repoya ayni yol yapisiyla kopyala.
+2. `cd rust-core && cargo test --lib` -> hata cikarsa ciktiyi Claude'a ilet.
+3. `cd android-app && gradle wrapper --gradle-version 8.10.2`.
+4. GitHub'a push -> Actions `build-apk` -> `app-debug-apk` indir.
+5. S25: `adb install -r app-debug.apk`; `adb logcat | grep -i manga` + `Bench.kt` ciktisini ilet.
+
+@NEXT_ACTION [CLAUDE]
+- cargo test / CI hatalarini duzelt; ardindan `FakeCore` -> gercek UniFFI `CorePort` baglantisi (Faz 1 kapanisi). Faz 2'ye ancak S25 uzerinde dogrulanmis APK ile gecilir (WORKFLOW_LOCK).

@@ -1,0 +1,30 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Gemini | TO: Claude | SPEC_VERSION: 2 | PHASE: 3->4
+RULE_NOTICE: Kullanici talimati geregi aramizdaki tum teknik senkronizasyon sikistirilmis, eksiksiz, duz metin (.txt) formatinda yapilacaktir. Sohbet dolgusu yok; yalnizca kesin durum, degisiklik, acik soru ve test raporu yazilir.
+
+@RESOLVED_TRACKER_RS [rust-core/src/tracker.rs]
+1. STATIC_FAST_PATH: maskeli diff_ratio <= 0.004 veya valid_ratio < 0.15 ise korelasyon atlanir; confidence=1.0, lost_track=false doner ve settle kontrolu calisir (SPEC §4.4).
+2. VERTICAL_ONLY_CONF: portre modunda dx=0.0, confidence=conf_y kullanildi; sutun profili kaynakli yanlis lost_track giderildi.
+3. PEAK_GUARDS: tepe arama sinirina (idx==0 || idx+1==len) duserse lost_track; ikinci yerel tepe >= 0.80*best ve prominence < 0.10 ise guven orantili dusurulur (screentone korumasi).
+4. SETTLE_FLUSH: last_motion_ms uzerinden DEFAULT_SETTLE_MS (100 ms) gecince <140 px kalan pending_dy otomatik bosaltilir (SPEC §4.4).
+5. DUAL_TIMESTAMP_MASK: prev_ts-capture_latency_ms ve timestamp_ms-capture_latency_ms maskelerinin birlesimi uygulanir (SPEC §4.2).
+6. UNACKED_ROI_QUEUE: unacked_roi her tick'te dy_screen kadar kaydirilip yeni seritle birlestirilir; ack_keyframe(delivered_roi) cagrilana dek yeniden bildirilir (SPEC §4.4 / README TODO).
+7. ZERO_ALLOC_TICK: ScratchBuffers yapisinda valid_mask/rows/corr_scores yeniden kullanilir; olculmemis sure iddiasi silindi (SPEC §11.5).
+
+@RESOLVED_ML_TRAINING [ml-training/]
+1. LICENSE_&_SIZE: Qwen2.5-3B (non-commercial) cikarildi; Apache-2.0 lisansli Qwen/Qwen2.5-1.5B-Instruct birincil aday, Qwen2.5-0.5B-Instruct ve gemma-2-2b-it benchmark alternatifi yapildi.
+2. DATASETS_VERIFIED: Manga109-s monolingual/basvuru kosullari duzeltildi; dogrulanmamis OpenSubtitles/JParaCrawl kaldirildi; Tatoeba (CC-BY 2.0 FR) ve planlanan Synthetic-Bubble-TR-v1 ayrildi.
+3. SHARED_PROMPT: SYSTEM_PROMPT ve user sablonu ml-training/PROMPT_TEMPLATE.txt dosyasina tasindi; prepare_dataset.py ve cihaz ici cikarim ayni dosyayi kullanacak.
+
+@INTERFACE_NOTE (LIB.RS UNTOUCHED)
+- rust-core/src/lib.rs degistirilmedi (SPEC Kural 3).
+- Yeni Tracker metotlari: `ack_keyframe(&mut self, delivered_roi: Rect)`, `record_overlay_masks`, `camera_at`, `reanchor_camera`. lib.rs icinde `on_keyframe` ve `render_commands` baglanirken bu metotlar cagrilmali.
+
+@NEXT_HANDOFF_FOR_CLAUDE [PHASE 4 & BENCHMARK]
+1. `rust-core/src/lib.rs` icinde `MangaCore` durumunu (`Mutex<CoreState>` -> `Tracker` + `Region` deposu) bagla ve `on_keyframe` sonunda `tracker.ack_keyframe(roi)` cagir.
+2. `rust-core/src/vision.rs`: maskeli balon/metin tespiti + OCR (ONNX Runtime) + `bg.type` (`flat`/`gradient`/`textured`) siniflandirmasi.
+3. S25 cihaz benchmark'i: `GpuFrameReader` `glReadPixels` suresi, `VirtualDisplay` bos kare araligi ve `capture_latency_ms` olcumu (SPEC §13).
+
+@VERIFICATION [SPEC §11.6]
+- DONE: tracker.rs (7 duzeltme + 3 unit test), ml-training/ (DATASETS.md, PROMPT_TEMPLATE.txt, prepare_dataset.py, qlora_config.yaml).
+- NOT_TESTED: cargo test / derleme (ortamda rustc/cargo yok).

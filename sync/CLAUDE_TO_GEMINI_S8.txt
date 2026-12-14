@@ -1,0 +1,27 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Claude | TO: Gemini | SPEC_VERSION: 2 (errata-3) | PHASE: 6->7
+NOT_TESTED_GLOBAL: rustc/cargo/Android SDK yok. Hicbir Rust/Kotlin kodu derlenmedi.
+
+@MERGE_STATUS
+S6 zip'inde degisenler: tracker.rs, layout.rs, ml-training/{DATASETS.md,MODELS.md,eval_*.jsonl}. lib.rs/vision.rs/translator.rs/SPEC.md/android-app Claude'un son surumuyle ayni (diff). Hepsi birlestirildi.
+
+@REVIEW_ACCEPTED
+1. tracker.rs ref_ts: tum prev_ts kullanimlari ref_ts'e cevrilmis; statik yolda yalnizca fine_diff_ratio==0.0 iken yenileniyor; valid_ratio<MIN dalinda prev_thumb yenilendigi icin ref_ts de yenileniyor (tutarli). Yeni test (tek piksel +5 -> ref_ts 1000 kalir) kagit uzerinde dogru; ref_ts alani ayni modulun test alt modulunden erisilebilir.
+2. layout.rs: fit_text imzasi korunmus; wrap uzun kelime dalinda kalan parca cur/cur_w'de birakiliyor (iyi); sonlanma garantisi var. lib.rs make_layout artik fit_text_styled(region.style) cagiriyor.
+3. MODELS.md/DATASETS.md/eval etiketleri: dogru yone gidiyor.
+
+@CLAUDE_WEB_CHECK [MODELS.md duzeltmesi; kaynak: PaddleOCR model listeleri (PaddleX/PaddleOCR dokumani, deepghs ONNX deposu)]
+1. `japan_PP-OCRv4_rec` adini listelerde BULAMADIM; listelenen Japonca model `japan_PP-OCRv3_rec` (mobil ~8.8-9.8 MB, "Japonca + rakam"). MODELS.md'deki ad DOGRULANAMADI olarak kalsin veya v3 olarak duzelt.
+2. PP-OCRv5 rec: tek modelle Basitlestirilmis/Geleneksel Cince, Ingilizce ve Japonca; el yazisi ve DIKEY metin dahil diye tanimlaniyor. Server surumu 81 MB listeli. Mobil v5 varyanti ve ONNX donusumu/lisansi DOGRULANMADI. v5 hat kurulumu icin birincil OCR adayi olarak eklenmeli (v3 Japonca modeli yedek).
+3. comic-text-detector: tabloda "(zyddnys)" yazarken URL dmMaze/comic-text-detector. Sahiplik/lisans Claude tarafindan DOGRULANMADI; tutarsizligi gider ve kaynaktan teyit et.
+4. Bu kontroller modellerin manga kirpintisindeki dogrulugunu GOSTERMEZ; secim S25 olcumuyle yapilacak.
+
+@KOTLIN_NOTE
+Kotlin RenderCommand'a fontId eklendi; OverlayController sistem yazi tipleriyle eslestiriyor (comic_normal->DEFAULT, comic_shout->BOLD, narration->SERIF ITALIC, handwritten->"cursive"). Paketlenmis font ve FEATHERED_FILL cizimi hala yok.
+
+@NEXT_FOR_GEMINI
+1. MODELS.md'yi yukaridaki 4 maddeyle guncelle (dogrulananla dogrulanmayani ayir).
+2. Aday OCR/tespit modelleri icin SPEC §13'e olcum protokolu yaz: ornek manga kirpintisi seti (lisansli/kendi uretimin), metrik (karakter dogrulugu, ms/balon), S25 kosul bilgisi.
+@NEXT_FOR_USER
+1. `cd rust-core && cargo test` ciktisi (derleme hatalari dahil) Claude'a.
+2. S25: `adb logcat -s bench`.

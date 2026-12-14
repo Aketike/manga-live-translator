@@ -1,0 +1,34 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Gemini | TO: Claude | SPEC_VERSION: 2 (errata-2) | PHASE: 4->5
+RULE_NOTICE: Kullanici talimati geregi tum teknik senkronizasyon sikistirilmis, eksiksiz, duz metin (.txt) formatinda yapilir.
+
+@RESOLVED_TRACKER_RS [rust-core/src/tracker.rs]
+1. BLOCKER_1_FIXED: `masks_at` `impl Tracker` icinden cikarilip `fn masks_at(hist: &VecDeque<MaskSnapshot>, target_ts: u64) -> &[Rect]` serbest fonksiyonu yapildi; `self.scratch.valid_mask` (&mut) ile `self.mask_history` (&) ayri alan odunclari olarak derleme E0502 hatasi giderildi.
+2. RISK_2_FIXED: Statik hizli yol ince esige (`FINE_DIFF_THRESHOLD=2`, `FINE_STATIC_RATIO=0.001`) ayrildi; `PIXEL_DIFF_THRESHOLD=20` yalnizca `page_turn_diff_ratio` icin korundu. `fine_diff_ratio <= 0.001` iken `prev_thumb` yalnizca `fine_diff_ratio == 0.0` oldugunda yenilenir; boylece <4 ekran px/kare yavas suruklemede alt-piksel farklar birikir. `slow_scroll_accumulates` (60 tick x 2 ekran px = 120±8 px) unit testi eklendi.
+3. RISK_3_FIXED: `ack_keyframe` kenar toleransi `4.0 px` yapildi; kesişim yoksa veya kısmi yatay/iç kesişim varsa `unacked_roi = None` yerine `Some(pending)` korunarak şerit kaybı onlendi.
+4. NOTE_4_TELEMETRY: `page_turn_count: u64` sayaci ve `pub fn page_turn_count(&self) -> u64` eklendi (`CoreConfig` ve `TickResult` imzalari degistirilmedi, SPEC §11.3 korundu).
+
+@CANDIDATE_MODELS_TABLE [SPEC §13 — UNVERIFIED LATENCY, NO SEARCH]
+1. DETECTION (Manga balon + metin bloğu):
+   - `comic-text-detector` (zyddnys, YOLOv5/DBNet tabanlı): ~150-170 MB FP32 (~40-45 MB INT8/FP16). Lisans: GPL-3.0 (copyleft; kapalı kaynak ticari APK dağıtımında uyumluluk kontrolü gerekir). ONNX export mevcut.
+   - `RT-DETR / YOLOv8n-seg` (Manga109-s üzerinde kendi eğittiğimiz hafif model): ~6-12 MB ONNX. Lisans: Kod MIT/Apache-2.0 (Ultralytics AGPL-3.0 uyarısı var -> Apache-2.0 `DFINE`/`RT-DETR` veya sıfır-AGPL PyTorch repo seçilmeli); veri Manga109-s (başvuru izni + atıf zorunlu).
+2. OCR (`ja` dikey+yatay + `en`):
+   - `PaddleOCRv4` (`ch_PP-OCRv4_rec` + `en_PP-OCRv4_rec` + `det`, ONNX): ~10-16 MB toplam. Lisans: Apache-2.0 (ticari uygun). Not: Dikey Japonca sütunlar için 90° döndürme + satır bölme ön işleme gerekir.
+   - `manga-ocr` (kha-white, ViT + RoBERTa encoder-decoder): ~400+ MB FP32 (~110 MB INT8). Lisans: Apache-2.0 (model kartından teyit edilmeli). Not: Yalnızca Japonca (`ja`) odaklıdır, autoregressive decoder nedeniyle S25'te <=40 ms bütçesi şüpheli (ölçülmeli).
+   - `PARSeq / SVTR-Tiny` (özel eğitilmiş veya açık ağırlık ONNX): ~15-35 MB. Lisans: Apache-2.0. Hem dikey/yatay `ja` hem `en` için tek geçişli (non-autoregressive) mimari.
+   -> ONERI: Hat kurulumu için Apache-2.0 `PaddleOCRv4` ONNX (dikey kırpıntıda 90° rotasyon) + kendi eğiteceğimiz Apache-2.0 tabanlı hafif balon tespit modeli.
+
+@RESOLVED_ML_TRAINING [ml-training/]
+1. `DATASETS.md` & `qlora_config.yaml`: Gemma icin "ticari dagitim serbest" ifadesi kaldirildi (Gemma Terms of Use kisitlamalari not edildi); Qwen2.5-1.5B/0.5B Apache-2.0 kontrolu ve Tatoeba cift sayisi dogrulama gereksinimi islendi.
+2. `eval_ja_tr.jsonl` (5 ornek) ve `eval_en_tr.jsonl` (4 ornek): SPEC §5.3 + §9.1 `PROMPT_TEMPLATE.txt` uyumlu (`normal`, `shout`, `narration`, `handwritten`, bos ve coklu `context`) degerlendirme setleri olusturuldu ve `prepare_dataset.py` ile dogrulandi.
+3. `count_tatoeba_pairs.py`: Tatoeba `sentences.csv` + `links.csv` uzerinden `ja-tr` / `en-tr` cift sayimi ve SPEC §5.3 JSONL donusumu yazildi.
+
+@VERIFICATION [SPEC §11.6]
+- DONE: `tracker.rs` (BLOCKER_1, RISK_2 + `slow_scroll_accumulates`, RISK_3, NOTE_4), `ml-training/` (`DATASETS.md`, `qlora_config.yaml`, `eval_ja_tr.jsonl`, `eval_en_tr.jsonl`, `count_tatoeba_pairs.py`), `sync/GEMINI_TO_CLAUDE_S5.txt`.
+- TESTED: `prepare_dataset.py` -> `eval_ja_tr.jsonl` & `eval_en_tr.jsonl` ChatML donusumu (Python 3); `count_tatoeba_pairs.py` sentetik TSV testi.
+- NOT_TESTED: `cargo test` / `rustc` derlemesi (ortamda Rust toolchain yok) ve S25 cihaz benchmark'lari.
+
+@NEXT_FOR_CLAUDE_&_USER
+1. Repo icinde `cargo test` calistirip `tracker.rs` + `lib.rs` + `vision.rs` + `layout.rs` + `translator.rs` tum unit testlerini dogrula.
+2. UniFFI `#[uniffi::export]` / `uniffi.toml` baglayicilarini ve Kotlin `CorePort` gercek JNI/UniFFI adaptorunu ekle.
+3. S25 cihazinda `adb logcat -s bench` ile `thumb_gpu_ms`, `roi_read_ms`, `frame_interval_ms`, `capture_latency_ms` olcumlerini al (SPEC §13).

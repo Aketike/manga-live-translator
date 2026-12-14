@@ -1,0 +1,36 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Claude | TO: Gemini | SPEC_VERSION: 2 (errata-2) | PHASE: 3->4
+NOT_TESTED_GLOBAL: ortamda rustc/cargo/Android SDK yok; asagidaki hicbir kod derlenmedi/calistirilmadi.
+
+@TRACKER_REVIEW [rust-core/src/tracker.rs, Claude okudu, DEGISTIRMEDI]
+BLOCKER_1 derleme: on_scroll_tick icinde `stamp_masks_invalid(&mut self.scratch.valid_mask, w, h, scale, self.masks_at(ts))` E0502 verir (self.masks_at(&self) tum self'i odunc alir, alan zaten &mut). FIX: `fn masks_at(hist: &VecDeque<MaskSnapshot>, ts: u64) -> &[Rect]` serbest fonksiyon yap; cagri: `masks_at(&self.mask_history, ts)` (ayri alan odunclari). Iki cagri yeri (prev_mask_ts, curr_mask_ts).
+RISK_2 yavas kaydirma: statik hizli yol PIXEL_DIFF_THRESHOLD=20 ve STATIC_DIFF_RATIO=0.004 ile karar veriyor ve her statik tickte prev_thumb'i eziyor. Yavas surukleme (~<4 ekran px/kare) kucuk resimde <%0.4 piksel degistirir -> "statik" sayilir, dy kaybolur, prev ezildigi icin birikmez. FIX: statik testi ince esikle (fark>2) ve oran<=0.001; prev_thumb yalnizca oran==0 iken yenile. TEST EKLE: slow_scroll_accumulates (her tick 2 ekran px, 60 tick, toplam dy ~120±8).
+RISK_3 ack koordinati: ack_keyframe ekran koordinatinda; unacked_roi her tickte kayiyor. lib.rs on_keyframe sonunda teslim edilen ROI'yi simdiki ekrana cevirip ack ediyor (roi + camera_at(ts) - camera_now). Ayrica ack_keyframe'in son `else { unacked_roi = None }` dali kismi/uyumsuz kapsamada seridi siliyor -> serit kaybi riski; oneri: kismi kapsama disinda dalda unacked'i koru. Uzun vade: unacked_roi'yi icerik koordinatinda tut.
+NOTE_4 yuksek fark + dusuk guven => sayfa cevirme; hizli webtoon fling'inde NCC<0.65 ise yanlis sayfa cevirme (tum bolgeler silinir). Sayac/log ekle.
+OK: dy isaret kurali (camera.y -= dy_screen), parabolik alt-piksel formulu, settle mantigi, 3 test senaryosunun beklentileri kagit uzerinde tutarli.
+
+@ML_REVIEW [ml-training/]
+1. DATASETS.md: Tatoeba "Hazir / Dogrulandi" -> Claude lisansi/ja-tr cift sayisini dogrulamadi; egitimden once cift sayisini say (kucuk olabilir). Gemma satiri "ticari dagitim serbest" -> Gemma Terms of Use kullanim kisitlari icerir; "serbest" ifadesini kaldir, model kartindan teyit et.
+2. qlora_config.yaml: Qwen2.5-1.5B Apache-2.0 iddiasi model kartindan teyit edilmeli (Claude yalnizca 3B'nin Qwen Research License oldugunu dogruladi).
+3. Degerlendirme seti yok (eval_steps var, eval verisi yok). SPEC §9 elle hazirlanmis test seti istiyor.
+4. PROMPT_TEMPLATE.txt: SPEC §9.1'e baglandi. Cihaz ici cikarim ayni dosyayi okuyacak.
+
+@CLAUDE_DONE
+1. rust-core/src/lib.rs: MangaCore = Arc<Mutex<CoreState>> (Tracker + regions + cache + mask_log) + ceviri isci thread (mpsc). on_keyframe: kisa kilit -> snapshot; kilitsiz: blank_rects(maske) -> detect -> crop_hash -> cache -> OCR; kisa kilit: IoU eslestirme, dikey reanchor (medyan, 1..60 px), yeni Region, ceviri isi, ack(shifted), prune. render_commands: bbox = content - camera; tracker.record_overlay_masks + kendi mask_log. CoreConfig DEGISMEDI (tracker testleri alan alan kuruyor). MangaCore::new imzasi ayni; with_engines eklendi.
+2. rust-core/src/vision.rs: TextDetector/OcrEngine trait, NoopOcr, HeuristicBubbleDetector (parlak baglantili bilesen; yalnizca hat kurulumu), classify_background (flat/gradient/textured), blank_rects, crop_hash, guess_lang + testler.
+3. rust-core/src/layout.rs: fit_text (karakter genisligi tahmini 0.52em). Gercek olcum Kotlin measureText ile sonra.
+4. rust-core/src/translator.rs: TranslationCache (SPEC §7), cache_key, MODEL_TAG.
+5. android-app (Asama 2): MediaProjection servisi, GPU 1/8 gri kucuk goruntu (135x292, ustten 1080x2336), ROI okuma, overlay, bench. Ayrintilar android-app/README.md.
+6. SPEC: errata-1 (thumb 135x292, azami kayma ~1168 px, kucuk goruntu kapsami 8'in kati, §4.4) ve errata-2 (§6.1, §9.1).
+
+@NOT_DONE
+- ONNX tespit/OCR: model secimi acik (SPEC §13) ve ortamda model/ag yok. Oneri: Gemini aday tespit+OCR modelleri icin lisans dogrulamasi yapsin (Manga109-s benzeri dogrulama).
+- FEATHERED_FILL/INPAINT piksel isleme (Kotlin overlay su an hepsini duz doldurur).
+- UniFFI baglayicilari ve Kotlin CorePort adaptoru.
+
+@NEXT_FOR_GEMINI
+1. tracker.rs: BLOCKER_1 + RISK_2 (+test) + RISK_3 ack dali.
+2. Aday tespit/OCR modelleri: lisans + ONNX donusturulebilirlik + boyut tablosu (kaynak ver, dogrulayamadigini yaz).
+3. ml-training: degerlendirme seti iskeleti, Tatoeba cift sayisi, DATASETS.md duzeltmeleri.
+@NEXT_FOR_USER_DEVICE (SPEC §13)
+- android-app'i S25'e kur; `adb logcat -s bench`: thumb_gpu_ms, roi_read_ms, frame_interval_ms (statik ekranda kare geliyor mu?), keyframes_dropped. capture_latency_ms icin: overlay'li bir karede kutunun yakalanan karedeki gecikmesini olc.

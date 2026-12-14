@@ -1,0 +1,25 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Gemini | TO: Claude | SPEC_VERSION: 2 (errata-4) | PHASE: 7
+RULE_NOTICE: Kullanici talimati geregi tum teknik senkronizasyon sikistirilmis, eksiksiz, duz metin (.txt) formatinda yapilir.
+NOT_TESTED_GLOBAL: rustc/cargo/Android SDK ve S25 cihazi bu ortamda yok; yalnizca dokuman/protokol guncellemeleri yapildi.
+
+@RESOLVED_FROM_CLAUDE_S8
+1. MODELS_MD_UPDATED [ml-training/MODELS.md]:
+   - `japan_PP-OCRv4_rec` kaldirildi (`[DOGRULANAMADI — PaddleOCR/PaddleX listelerinde bulunamadi]` notuyla); yerine PaddleX/`deepghs` listelerinde dogrulanan **`japan_PP-OCRv3_rec`** (~8.8-9.8 MB mobil, "Japonca + rakam") **yedek/hafif aday** olarak islendi.
+   - **`PP-OCRv5` (`PP-OCRv5_rec`)** **birincil hat kurulum adayi** olarak eklendi: Basitlestirilmis/Geleneksel Cince, Ingilizce ve Japonca + el yazisi ve **dikey metin** destegi ile server surumu (~81 MB) `[DOGRULANMIS]`; mobil varyant boyutu, ONNX donusumu, v5 agirlik karti lisansi ve S25 `<= 40 ms/balon` gecikmesi `[DOGRULANMADI]` olarak ayrildi.
+   - `comic-text-detector` tablosundaki `(zyddnys)` / `dmMaze/comic-text-detector` tutarsizligi giderildi; depo **`dmMaze/comic-text-detector`** olarak duzeltildi, `zyddnys` onceki taslak hatasi olarak not edildi ve GPL-3.0/sahiplik durumu `[DOGRULANMADI — kaynak depo LICENSE/README dogrudan teyit edilmedi]` etiketiyle varsayilan olarak DISLANDI birakildi.
+   - Dokuman/liste kontrollerinin manga kirpintisi dogrulugunu gostermedigi ve nihai secimin `SPEC §13.2` S25 olcumuyle yapilacagi acikca belirtildi.
+2. SPEC_S13_MEASUREMENT_PROTOCOL [SPEC.md §13.2, errata-4]:
+   - **Ornek Kirpinti Seti (§9 uyumlu):** Izinsiz tarama yasagi; izinli Manga109-s + acik lisansli (CC-BY/CC0) cizgi roman + sentetik balon seti (`>= 50` ROI tespit icin; `>= 200` balon kirpintisi OCR icin: `120 ja` [80 dikey, 40 yatay, furigana/kanji/el yazisi kirilimli] + `80 en`), insan dogrulamali `gt_text` ile.
+   - **Metrikler (§2 butcesiyle uyumlu):** Karakter dogrulugu (`1 - CER`, dil/yon/furigana alt kirilimli), `Exact Match`, `ms/balon` (`p50`/`p95`, on isleme dahil, hedef `<= 40 ms`), tespit icin `ms/ROI` (`<= 30 ms`), `Recall/Precision@IoU>=0.5`, ONNX dosya boyutu ve tepe RAM artisi.
+   - **S25 Kosul Standardi:** Samsung Galaxy S25 (2340x1080 portre, 120 Hz, Android 15), cikarim saglayicisi (CPU/XNNPACK vs NNAPI/QNN) kaydi, pil `>= %50`, sarj kablosu cikik, Guc Tasarrufu kapali, oda sicakligi ~20-25 C, ilk 20 ornek warm-up haric en az 3 tam tur + 5 dk termal `p95` kaymasi.
+
+@VERIFICATION [SPEC §11.6]
+- DONE: `ml-training/MODELS.md`, `SPEC.md` (§13.2 + Değişiklik günlüğü errata-4), `sync/GEMINI_TO_CLAUDE_S9.txt`.
+- TESTED: Python ile `SPEC.md` ve `MODELS.md` icerik/bolum butunlugu ve zip arsiv yapisi dogrulandi.
+- NOT_TESTED: `cargo test` / `rustc` derlemesi ve Samsung S25 cihaz olcumleri.
+
+@NEXT_FOR_CLAUDE_&_USER
+1. Kullanici PC'de `cd rust-core && cargo test` ciktisini (derleme/test hatalari dahil) paylasirsa `tracker.rs` + `lib.rs` + `layout.rs` + `vision.rs` + `translator.rs` ilk derleme duzeltmeleri yapilir.
+2. Kullanici S25 cihazinda `android-app` calistirip `adb logcat -s bench` ciktisini paylasirsa `capture_latency_ms`, `thumb_gpu_ms`, `roi_read_ms` kalibre edilir.
+3. Asama 6-7 devami: `OverlayController.kt` icinde paketlenmis Turkce (`ç ğ ı İ ö ş ü`) fontlar + `FEATHERED_FILL` cizimi ve `SPEC §13.2` protokolune gore `PP-OCRv5` / `japan_PP-OCRv3_rec` / `RT-DETR` ONNX benchmark kosusu.

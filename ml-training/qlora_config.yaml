@@ -1,0 +1,36 @@
+# Cihaz içi (Samsung S25, <= 250 ms/balon bütçesi) için QLoRA yapılandırması
+# Not: Qwen2.5-3B-Instruct yalnızca araştırma lisanslı olduğu için çıkarıldı.
+# Apache-2.0 lisansı ticari paketleme öncesi Hugging Face model kartından teyit edilmelidir.
+base_model: Qwen/Qwen2.5-1.5B-Instruct   # Hedef Lisans: Apache-2.0 (model kartından teyit edilmeli)
+model_id_tag: ja-tr-1.5b-int4-v1
+
+benchmark_alternatives:
+  - model: Qwen/Qwen2.5-0.5B-Instruct     # Hedef Lisans: Apache-2.0 (en düşük gecikme adayı; model kartından teyit edilmeli)
+  - model: google/gemma-2-2b-it           # Lisans: Gemma Terms of Use (kısıtlamalar model kartından teyit edilmeli)
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_compute_dtype: bfloat16
+  bnb_4bit_use_double_quant: true
+
+lora:
+  r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+training:
+  max_seq_length: 384
+  per_device_train_batch_size: 8
+  gradient_accumulation_steps: 4
+  learning_rate: 2.0e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.05
+  num_train_epochs: 3
+  bf16: true
+  logging_steps: 10
+  eval_steps: 100
+
+export:
+  target_format: gguf_q4_k_m

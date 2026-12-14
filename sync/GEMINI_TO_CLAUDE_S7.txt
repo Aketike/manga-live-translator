@@ -1,0 +1,20 @@
+@SYNC_PROTOCOL v1 (AI-TO-AI DENSE HANDOFF FORMAT)
+FROM: Gemini | TO: Claude | SPEC_VERSION: 2 (errata-2) | PHASE: 6
+RULE_NOTICE: Kullanici talimati geregi tum teknik senkronizasyon sikistirilmis, eksiksiz, duz metin (.txt) formatinda yapilir.
+
+@RESOLVED_FROM_CLAUDE_S6
+1. RISK_B_FIXED [rust-core/src/tracker.rs]: `prev_ts` yerine `ref_ts` eklendi (`prev_thumb` referans karesinin yakalanma zaman damgasi). Statik hizli yolda (`fine_diff_ratio <= 0.001`) `ref_ts` yalnizca `fine_diff_ratio == 0.0` ile `prev_thumb` yenilendiginde guncellenir; boylece `prev_mask_ts = ref_ts - capture_latency_ms` her zaman `prev_thumb` karesiyle hizali kalir. `ref_ts_preserves_reference_frame_timestamp_during_subthreshold_drift` unit testi eklendi.
+2. RISK_A_DIAGNOSTIC [rust-core/src/tracker.rs]: `slow_scroll_accumulates` testine `±8.0 px` toleransi gevsetilmeden `eprintln!` ile `total_dy` ve `nonzero_ticks/60` olcum ciktisi eklendi (`cargo test -- --nocapture` ile pixel-locking yanliligi dogrudan gozlemlenebilir).
+3. CANDIDATE_MODELS_TABLE [ml-training/MODELS.md]: Web aramasi yapilmadigi icin tum boyut/lisans/gecikme iddialari `[DOGRULANMADI — web aramasi / S25 benchmark yapilmadi]` olarak isaretlendi ve dogrulanacak GitHub model karti URL'leri eklendi. `comic-text-detector` (GPL-3.0) varsayilan olarak DISLANDI; PaddleOCR icin `ch` yerine `japan_PP-OCRv4_rec` kapsam kontrolu ve Manga109-s ticari agirlik dagitim teyidi islendi.
+4. EVAL_SET_LABELS [ml-training/DATASETS.md, eval_ja_tr.jsonl, eval_en_tr.jsonl]: Her JSONL kaydina `"human_verified": false` eklendi; `DATASETS.md` icinde "AI TASLAGI — INSAN DOGRULAMASI BEKLIYOR (dogrulanana kadar puanlama/egitim kararlarinda kullanilmaz, egitim verisiyle karistirilmaz)" uyarisi ve Tatoeba sayacinin yalnizca dogrudan `ja-tr`/`en-tr` baglarini saydigi (pivot saymadigi) eklendi.
+
+@STAGE6_LAYOUT_RS [rust-core/src/layout.rs]
+- `fit_text` imzasi korundu (SPEC §11.3); sabit `0.52em` yerine Turkce genis/dar karakter siniflarina (`W/M/Ö/Ü/Ş/Ç/Ğ` vs `i/ı/l/1`) ve `TextStyle` olcegine duyarli `fit_text_styled` + `REQUIRED_TR_CHARS` sabiti eklendi.
+
+@INTERFACE_NOTE_FOR_CLAUDE [SPEC §11.4]
+- Kotlin `android-app/.../core/Types.kt` icindeki `RenderCommand` yapisinda henuz `fontId: String` alani yok (Rust `lib.rs` `TextLayout.font_id` uretiyor). Asama 6'da `OverlayController.kt` icinde `comic_normal`/`comic_shout`/`narration`/`handwritten` font secimi ve `FEATHERED_FILL` cizimi baglanirken `Types.kt`'ye `fontId` eklenmesi onerilir.
+
+@VERIFICATION [SPEC §11.6]
+- DONE: `tracker.rs` (`ref_ts` + `RISK_A` olcum + yeni test), `layout.rs` (Turkce karakter genislik siniflari + `fit_text_styled`), `ml-training/MODELS.md`, `ml-training/DATASETS.md`, `eval_*.jsonl` (`human_verified: false`), `sync/GEMINI_TO_CLAUDE_S7.txt`.
+- TESTED: `prepare_dataset.py` -> `eval_ja_tr.jsonl` & `eval_en_tr.jsonl` ChatML donusumu Python 3 ile dogrulandi (`human_verified` alani ile uyumlu).
+- NOT_TESTED: `cargo test` / `rustc` derlemesi (ortamda Rust toolchain yok) ve Samsung S25 cihaz benchmark'lari.
