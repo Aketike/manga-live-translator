@@ -25,6 +25,12 @@ const ROI_OVERLAP_MARGIN_PX: f32 = 160.0;
 const SCREENTONE_RATIO_THRESHOLD: f32 = 0.80;
 /// İkinci tepe ile birincil tepe arasındaki minimum belirginlik farkı.
 const MIN_PEAK_PROMINENCE: f32 = 0.10;
+/// Referans kareye göre ölçülen küçük-piksel kayması bu değerin altındaysa referans korunur (alt-piksel birikimi).
+const SUBPIXEL_HOLD_THUMB_PX: f32 = 0.75;
+/// 0.75 sınırındaki f32 yuvarlama titremesini (bıçak sırtı) önleyen tolerans; etkin eşik 0.80.
+const SUBPIXEL_HOLD_EPS: f32 = 0.05;
+/// Alt-piksel bekleme adımının geçerli sayılması için ham (cezasız) korelasyon tepesi alt sınırı.
+const SUBPIXEL_HOLD_MIN_RAW_PEAK: f32 = 0.50;
 
 #[derive(Clone, Copy, Debug)]
 pub struct CameraPose {
@@ -285,7 +291,7 @@ impl Tracker {
         }
 
         // Dikey 1B normalize çapraz korelasyon + alt-piksel + kenar/ikinci tepe koruması
-        let (dy_thumb, confidence) = estimate_1d_shift_vertical(
+        let (dy_thumb, confidence, raw_peak, ambiguous) = estimate_1d_shift_vertical(
             &self.prev_thumb,
             &gray_thumb,
             w as usize,
@@ -296,6 +302,27 @@ impl Tracker {
 
         let low_confidence = confidence < self.config.min_confidence;
         let high_diff = diff_ratio >= self.config.page_turn_diff_ratio;
+
+        // Alt-piksel bekleme adımı (RISK_A): referansa göre kayma < 0.75 küçük px ise `prev_thumb`/`ref_ts`
+        // korunur; kayma sonraki karelerde birikip eşiği aşınca tek seferde (referansa göre) teslim edilir.
+        // Belirsiz (screentone cezası uygulanmış) sonuçlar bu yola GİRMEZ; normal düşük güven akışına düşer.
+        if !high_diff
+            && !ambiguous
+            && dy_thumb.abs() < SUBPIXEL_HOLD_THUMB_PX + SUBPIXEL_HOLD_EPS
+            && raw_peak >= SUBPIXEL_HOLD_MIN_RAW_PEAK
+        {
+            self.record_camera(timestamp_ms);
+            self.flush_settled_strip(timestamp_ms, screen_w, screen_h);
+            return TickResult {
+                dx: 0.0,
+                dy: 0.0,
+                confidence: raw_peak,
+                is_page_turn: false,
+                lost_track: false,
+                needs_keyframe: self.unacked_roi.is_some(),
+                keyframe_roi: self.unacked_roi,
+            };
+        }
 
         // SPEC §4.3 Olay ayrımı:
         // 1) Yüksek fark + düşük güven => Sayfa çevirme (manga)
@@ -530,6 +557,7 @@ fn compute_masked_diff_ratio(prev: &[u8], curr: &[u8], valid: &[bool]) -> (f32, 
 }
 
 /// Maskeli dikey 1B normalize çapraz korelasyon + parabolik alt-piksel enterpolasyonu.
+/// Döner: `(kayma, ceza_uygulanmış_güven, ham_tepe, belirsiz_mi)`.
 fn estimate_1d_shift_vertical(
     prev: &[u8],
     curr: &[u8],
@@ -537,7 +565,7 @@ fn estimate_1d_shift_vertical(
     h: usize,
     max_dy: i32,
     scratch: &mut ScratchBuffers,
-) -> (f32, f32) {
+) -> (f32, f32, f32, bool) {
     let min_valid_cols = ((w as f32) * MIN_VALID_PIXEL_RATIO).max(1.0) as usize;
 
     for y in 0..h {
@@ -607,7 +635,7 @@ fn correlate_1d_with_subpixel(
     valid: &[bool],
     max_shift: i32,
     scores: &mut [f32],
-) -> (f32, f32) {
+) -> (f32, f32, f32, bool) {
     let n = prev.len() as i32;
     let range = max_shift.min(n / 2).max(1);
     let len = (2 * range + 1) as usize;
@@ -649,12 +677,12 @@ fn correlate_1d_with_subpixel(
     }
 
     if best_score <= 0.0 {
-        return (0.0, 0.0);
+        return (0.0, 0.0, 0.0, false);
     }
 
     // SPEC §4.3: Tepe arama aralığının kenarına düşerse takip kaybı
     if best_idx == 0 || best_idx + 1 >= len {
-        return (0.0, 0.0);
+        return (0.0, 0.0, 0.0, false);
     }
 
     // İkinci yerel tepe kontrolü (tekrarlı desen / ekran tonu belirsizliği)
@@ -670,10 +698,12 @@ fn correlate_1d_with_subpixel(
     }
 
     let mut effective_conf = best_score;
+    let mut ambiguous = false;
     if second_peak > 0.0 && second_peak >= SCREENTONE_RATIO_THRESHOLD * best_score {
         let prominence = (best_score - second_peak).max(0.0);
         if prominence < MIN_PEAK_PROMINENCE {
             effective_conf *= (prominence / MIN_PEAK_PROMINENCE).clamp(0.0, 1.0);
+            ambiguous = true;
         }
     }
 
@@ -689,7 +719,7 @@ fn correlate_1d_with_subpixel(
     };
 
     let best_d = (best_idx as i32 - range) as f32 + subpixel;
-    (best_d, effective_conf)
+    (best_d, effective_conf, best_score, ambiguous)
 }
 
 #[cfg(test)]
@@ -794,17 +824,34 @@ mod tests {
         assert!(t1.needs_keyframe);
     }
 
+    /// Aperiyodik deterministik satır hash'i (periyodik harmonik / screentone cezasını tetiklemez).
+    fn row_hash(y: u32) -> u32 {
+        let mut v = y.wrapping_mul(2654435761).wrapping_add(12345);
+        v ^= v >> 16;
+        v = v.wrapping_mul(0x7feb352d);
+        v ^= v >> 15;
+        v = v.wrapping_mul(0x846ca68b);
+        v ^= v >> 16;
+        v
+    }
+
+    /// Hash tabanlı aperiyodik doku + panel kenarı profili (koyu çizgi / açık oluk); alt-piksel kaydırmalı.
     fn make_subpixel_thumb(w: u32, h: u32, offset_y_thumb: f32) -> Vec<u8> {
+        let row_base = |yy: u32| -> f32 {
+            match yy {
+                40..=42 | 150..=152 | 236..=237 => 10.0,   // panel kenarı (koyu)
+                43..=44 | 153..=154 => 235.0,              // panel oluğu (açık)
+                _ => 30.0 + (row_hash(yy) % 150) as f32,
+            }
+        };
         let sample = |sy: f32, x: u32| -> f32 {
             let y0 = sy.floor().max(0.0) as u32;
             let y1 = y0 + 1;
             let frac = sy - sy.floor();
-            let val = |yy: u32| -> f32 {
-                let band = ((yy * 7) % 180 + ((yy / 11) * 53) % 75) as f32;
-                let col_mod = ((x * 3) % 20) as f32;
-                (band + col_mod).min(255.0)
-            };
-            val(y0) * (1.0 - frac) + val(y1) * frac
+            let col_mod = ((x * 3) % 20) as f32;
+            let v0 = (row_base(y0) + col_mod).min(255.0);
+            let v1 = (row_base(y1) + col_mod).min(255.0);
+            v0 * (1.0 - frac) + v1 * frac
         };
         let mut buf = vec![0u8; (w * h) as usize];
         for y in 0..h {
